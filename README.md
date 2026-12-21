@@ -46,13 +46,21 @@ newer.
 
 | File                    | What it does                                         |
 |-------------------------|------------------------------------------------------|
-| `src/appsscript.json`   | Manifest: time zone, V8 runtime, `drive` OAuth scope |
+| `src/appsscript.json`   | Manifest: time zone, V8 runtime, advanced Drive service, OAuth scopes |
 | `src/list_root_xml.js`  | `listRootXmlFiles`: logs the XML files in the root   |
 | `src/organize_phone_backups.js` | `previewOrganize`, `runOrganize`: see below |
+| `src/archive_day_files.js` | `previewArchive`, `runArchive`, `installDailyTrigger`: see below |
 
-The script asks for the full `https://www.googleapis.com/auth/drive` scope.
-The narrower `drive.file` scope only covers files the script created, so it
-cannot see XML files that are already in the Drive root.
+The script asks for three OAuth scopes:
+
+| Scope | Why |
+|-------|-----|
+| `https://www.googleapis.com/auth/drive` | Read and move files the app uploaded. The narrower `drive.file` only covers files the script created |
+| `https://www.googleapis.com/auth/script.external_request` | Range requests to the Drive API with `UrlFetchApp` |
+| `https://www.googleapis.com/auth/script.scriptapp` | Create and replace the daily trigger |
+
+The advanced Drive service is enabled so that the Drive API is on for the
+script's Google Cloud project.
 
 ## Organizing Phone Backups
 
@@ -90,6 +98,59 @@ writes the attributes in a different order and writes a newline as `&#xA;`
 instead of `&#10;`. Both mean the same to an XML reader. The app's comment
 header and the `backup_set`, `backup_date` and `type` attributes of the root
 element are not copied.
+
+## Archive Backups, Every Day
+
+Since 2026-12-21 the backup app runs in archive mode. It keeps one
+`calls.xml` and one `sms.xml` in the Drive root and rewrites each one on
+every backup. `src/archive_day_files.js` folds their new records into the
+same day files that `runOrganize` wrote. The archive files stay in the root
+and are only read.
+
+| Function              | What it does                                         |
+|-----------------------|------------------------------------------------------|
+| `previewArchive`      | Logs the day files that would be written. Changes nothing |
+| `runArchive`          | Writes them and saves how far the archives were read |
+| `installDailyTrigger` | Runs `runArchive` every day at 05:00-06:00 Asia/Seoul |
+
+How each archive is read:
+
+- `calls.xml`, about 600 KB, is read whole. Calls newer than the newest one
+  of the previous run are used, looking back 2 more days for calls the
+  phone saved late.
+- `sms.xml`, about 790 MB, is too large to read in one run. Only the bytes
+  after the end seen by the previous run are fetched, with Drive API range
+  requests of up to 40 MB.
+
+How the day files change:
+
+- A day file that does not exist yet is created.
+- A day file that gains records is written again with the old and new
+  records merged. The old version is renamed
+  `<name>.replaced-<yyyyMMdd-HHmmss>.xml` and moved to `_to_delete`.
+- A record counts as already present when these attributes match:
+  `date`, `address` and `type` for `sms`; `date`, `address`, `msg_box` and
+  `m_id` for `mms`; `date`, `number`, `type` and `duration` for `call`.
+
+The run state is a script property named `archive_state`. Each run saves it
+only after every day file was written. A run that stops leaves the old state,
+and the next run does the same work again without duplicating records.
+
+### Checks that stop a run before Drive changes
+
+| Check | Why |
+|-------|-----|
+| Exactly one `calls.xml` and one `sms.xml` in the root | The app's docs do not say whether a backup replaces the Drive file or adds a new one |
+| `sms.xml` `count` grew by the number of records after the previous end | The docs do not say that new records go at the end of the file |
+| The byte where reading starts is the start of a record | The same assumption, checked at the byte level |
+| On the first run, `sms.xml` `count` is 9863 | 9849 records of the 2026-12-17 full backup plus 14 incremental ones, all already in day files |
+
+When a check fails, `runArchive` throws, and Google mails the owner about the
+failed trigger run. Run `previewArchive` to see the `PROBLEM:` line.
+
+`claude_test/archive_chunk_check.js` tests the range reading on a fake file,
+with chunks cut inside multibyte characters: `node
+claude_test/archive_chunk_check.js`.
 
 ## Layout
 
