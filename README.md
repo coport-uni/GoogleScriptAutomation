@@ -111,7 +111,15 @@ and are only read.
 |-----------------------|------------------------------------------------------|
 | `previewArchive`      | Logs the day files that would be written. Changes nothing |
 | `runArchive`          | Writes them and saves how far the archives were read |
-| `installDailyTrigger` | Runs `runArchive` every day at 05:00-06:00 Asia/Seoul |
+| `installDailyTrigger` | Runs `runArchive` every day near 20:30 Asia/Seoul. Run it again after changing the time |
+
+The phone backs up at 20:00. Apps Script runs the trigger within 15 minutes
+of 20:30, so between 20:15 and 20:45. The 790 MB `sms.xml` took about
+5 minutes to upload. If a backup is still uploading when the run starts, its
+records are read by the next day's run, because each run starts where the
+previous one stopped. The time is set by `trigger_hour` and `trigger_minute`
+in `src/archive_day_files.js`. `installDailyTrigger` replaces any earlier
+`runArchive` trigger, so there is only ever one.
 
 How each archive is read:
 

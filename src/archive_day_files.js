@@ -41,6 +41,12 @@ const calls_baseline_time = 1797788801591;
 // looked at again, in case the phone saved a call late.
 const calls_overlap_ms = 2 * 24 * 60 * 60 * 1000;
 
+// The phone backs up at 20:00 and the 790 MB sms.xml took about 5 minutes
+// to upload, so the daily run is set near 20:30. A backup that is uploaded
+// after the run is handled by the next day's run.
+const trigger_hour = 20;
+const trigger_minute = 30;
+
 // Largest range fetched at once. UrlFetchApp allows 50 MB per response.
 const range_chunk_bytes = 40 * 1024 * 1024;
 
@@ -63,7 +69,10 @@ function runArchive() {
   processArchives(false);
 }
 
-/** Runs runArchive every day between 05:00 and 06:00 Asia/Seoul. */
+/**
+ * Runs runArchive every day near trigger_hour:trigger_minute Asia/Seoul.
+ * Apps Script picks a time within 15 minutes of that minute.
+ */
 function installDailyTrigger() {
   ScriptApp.getProjectTriggers().forEach(function (trigger) {
     if (trigger.getHandlerFunction() === 'runArchive') {
@@ -73,11 +82,14 @@ function installDailyTrigger() {
   });
   ScriptApp.newTrigger('runArchive')
     .timeBased()
+    .atHour(trigger_hour)
+    .nearMinute(trigger_minute)
     .everyDays(1)
-    .atHour(5)
     .inTimezone(time_zone)
     .create();
-  Logger.log(`runArchive will run every day at 05:00-06:00 ${time_zone}.`);
+  const pad = (value) => String(value).padStart(2, '0');
+  Logger.log(`runArchive will run every day near ${pad(trigger_hour)}:`
+    + `${pad(trigger_minute)} ${time_zone}, within 15 minutes.`);
 }
 
 /**
