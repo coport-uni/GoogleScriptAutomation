@@ -48,10 +48,48 @@ newer.
 |-------------------------|------------------------------------------------------|
 | `src/appsscript.json`   | Manifest: time zone, V8 runtime, `drive` OAuth scope |
 | `src/list_root_xml.js`  | `listRootXmlFiles`: logs the XML files in the root   |
+| `src/organize_phone_backups.js` | `previewOrganize`, `runOrganize`: see below |
 
 The script asks for the full `https://www.googleapis.com/auth/drive` scope.
 The narrower `drive.file` scope only covers files the script created, so it
 cannot see XML files that are already in the Drive root.
+
+## Organizing Phone Backups
+
+`src/organize_phone_backups.js` handles the XML files that the SMS Backup &
+Restore app uploads to the Drive root, named like `sms-20261221024641.xml`
+and `calls-20261221024641.xml`. Other files in the root are not touched.
+
+1. Run `previewOrganize`. It changes nothing and logs, for every backup, what
+   will happen to it and where it will go, then every day file with its
+   record count. Message text and phone numbers are never logged.
+2. Run `runOrganize`. It does three things in order:
+   - Writes the records of each backup up to 20 MB into one file per day in
+     the `에이전트_휴대폰` folder, `sms-YYYYMMDD.xml` and
+     `calls-YYYYMMDD.xml`, by record date in Asia/Seoul. Identical records
+     are kept once and the `count` attribute is updated.
+   - Checks that the day files hold as many records as were read, minus the
+     duplicates.
+   - Moves the originals: the regrouped ones to `에이전트_휴대폰/_to_delete`,
+     the larger ones to `에이전트_휴대폰` unchanged.
+3. If the log ends with `Run runOrganize again.`, run it again. A run stops
+   creating files after 4.5 minutes, before Apps Script's 6 minute limit.
+   The next run keeps the day files that already have the planned byte size
+   and creates the rest. Originals move only in the run that finishes all
+   day files.
+
+Nothing is deleted or trashed. The owner empties `_to_delete`.
+
+| Limit                         | Why                                              |
+|-------------------------------|--------------------------------------------------|
+| Backups over 20 MB are only moved | One run lasts at most 6 minutes, and a full SMS backup is about 790 MB |
+| A day file that exists with another size stops the run | So a file is never overwritten |
+
+The day files keep every attribute value of the original records. XmlService
+writes the attributes in a different order and writes a newline as `&#xA;`
+instead of `&#10;`. Both mean the same to an XML reader. The app's comment
+header and the `backup_set`, `backup_date` and `type` attributes of the root
+element are not copied.
 
 ## Layout
 
